@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>海浪模擬</title>
+  <style>
+    :root{
+      --bg:#061018;
+      --panel: rgba(255,255,255,.07);
+      --panel2: rgba(255,255,255,.10);
+      --text: rgba(255,255,255,.92);
+      --muted: rgba(255,255,255,.62);
+      --stroke: rgba(255,255,255,.12);
+      --shadow: rgba(0,0,0,.35);
+      --accent: rgba(140, 215, 255, .9);
+    }
+    html,body{height:100%; margin:0; background:var(--bg); overflow:hidden; font-family: ui-sans-serif, system-ui, -apple-system, "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;}
+    #gl{position:fixed; inset:0; width:100%; height:100%; display:block;}
+    .hud{
+      position:fixed; left:16px; top:16px; z-index:5;
+      width:min(360px, calc(100vw - 32px));
+      color:var(--text);
+      background:linear-gradient(180deg, var(--panel2), var(--panel));
+      border:1px solid var(--stroke);
+      border-radius:18px;
+      padding:14px 14px 12px;
+      box-shadow: 0 18px 60px var(--shadow);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      user-select:none;
+    }
+    .title{
+      display:flex; align-items:baseline; justify-content:space-between;
+      gap:10px; padding:2px 2px 10px;
+    }
+    .title h1{font-size:18px; margin:0; letter-spacing:.5px;}
+    .title span{font-size:12px; color:var(--muted);}
+    .row{display:grid; grid-template-columns: 86px 1fr 48px; gap:10px; align-items:center; padding:6px 2px;}
+    .lbl{font-size:13px; color:var(--muted);}
+    .val{font-variant-numeric: tabular-nums; text-align:right; font-size:12px; color:var(--text);}
+    input[type="range"]{
+      width:100%;
+      appearance:none; height:10px; border-radius:999px;
+      background: linear-gradient(90deg, rgba(140,215,255,.85), rgba(255,255,255,.18));
+      outline:none;
+      border:1px solid rgba(255,255,255,.10);
+      box-shadow: inset 0 1px 10px rgba(0,0,0,.25);
+    }
+    input[type="range"]::-webkit-slider-thumb{
+      appearance:none; width:18px; height:18px; border-radius:999px;
+      background: radial-gradient(circle at 30% 30%, rgba(255,255,255,.95), rgba(140,215,255,.75));
+      border:1px solid rgba(255,255,255,.25);
+      box-shadow: 0 10px 22px rgba(0,0,0,.35);
+    }
+    .hint{
+      margin-top:8px; padding:10px 10px;
+      border:1px dashed rgba(255,255,255,.14);
+      border-radius:14px;
+      color:rgba(255,255,255,.68);
+      font-size:12px; line-height:1.35;
+    }
+    .btns{
+      display:flex; gap:10px; padding:8px 2px 0;
+    }
+    button{
+      flex:1;
+      background: rgba(255,255,255,.08);
+      border:1px solid rgba(255,255,255,.14);
+      color: rgba(255,255,255,.88);
+      border-radius:14px;
+      padding:10px 10px;
+      font-size:13px;
+      cursor:pointer;
+      transition: transform .12s ease, background .12s ease, border-color .12s ease;
+    }
+    button:hover{ background: rgba(255,255,255,.11); border-color: rgba(255,255,255,.20); }
+    button:active{ transform: translateY(1px) scale(.99); }
+    .footer{
+      position:fixed; right:16px; bottom:14px; z-index:5;
+      color:rgba(255,255,255,.42);
+      font-size:12px;
+      text-shadow: 0 2px 18px rgba(0,0,0,.55);
+      user-select:none;
+    }
+    .warn{
+      position:fixed; inset:auto 16px 16px 16px; z-index:10;
+      display:none;
+      color:rgba(255,255,255,.9);
+      background: rgba(160, 60, 60, .22);
+      border:1px solid rgba(255, 180, 180, .25);
+      padding:12px 14px;
+      border-radius:16px;
+      box-shadow: 0 18px 60px rgba(0,0,0,.45);
+      backdrop-filter: blur(10px);
+    }
+    .warn strong{display:block; margin-bottom:4px; font-size:13px;}
+    .warn span{color:rgba(255,255,255,.72); font-size:12px; line-height:1.35; display:block;}
+  </style>
+</head>
+<body>
+  <canvas id="gl"></canvas>
+
+  <div class="hud" aria-label="控制面板">
+    <div class="title">
+      <h1>海浪模擬</h1>
+      <span>寧靜模式</span>
+    </div>
+
+    <div class="row">
+      <div class="lbl">風速</div>
+      <input id="wind" type="range" min="0.1" max="2.5" step="0.01" value="1.05" />
+      <div class="val" id="windV">1.05</div>
+    </div>
+
+    <div class="row">
+      <div class="lbl">浪高</div>
+      <input id="height" type="range" min="0.05" max="1.25" step="0.01" value="0.55" />
+      <div class="val" id="heightV">0.55</div>
+    </div>
+
+    <div class="row">
+      <div class="lbl">光照</div>
+      <input id="light" type="range" min="0.0" max="1.0" step="0.01" value="0.62" />
+      <div class="val" id="lightV">0.62</div>
+    </div>
+
+    <div class="btns">
+      <button id="calm" type="button">更平靜</button>
+      <button id="reset" type="button">重設</button>
+    </div>
+
+    <div class="hint">
+      拖曳滑桿可即時改變海面：<br/>
+      風速影響波形細節與流速；浪高改變起伏；光照改變太陽角度與反射強度。
+    </div>
+  </div>
+
+  <div class="footer">海浪模擬 · 單檔 HTML · WebGL</div>
+
+  <div class="warn" id="warn">
+    <strong>此裝置可能不支援 WebGL</strong>
+    <span>請改用支援 WebGL 的瀏覽器/裝置（或啟用硬體加速）。</span>
+  </div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('gl');
+  const warn = document.getElementById('warn');
+
+  /** UI */
+  const windEl = document.getElementById('wind');
+  const heightEl = document.getElementById('height');
+  const lightEl = document.getElementById('light');
+  const windV = document.getElementById('windV');
+  const heightV = document.getElementById('heightV');
+  const lightV = document.getElementById('lightV');
+
+  const resetBtn = document.getElementById('reset');
+  const calmBtn = document.getElementById('calm');
+
+  const defaults = { wind: 1.05, height: 0.55, light: 0.62 };
+
+  const setVals = (w,h,l) => {
+    windEl.value = w; heightEl.value = h; lightEl.value = l;
+    windV.textContent = (+w).toFixed(2);
+    heightV.textContent = (+h).toFixed(2);
+    lightV.textContent = (+l).toFixed(2);
+  };
+  setVals(defaults.wind, defaults.height, defaults.light);
+
+  [windEl, heightEl, lightEl].forEach(el => {
+    el.addEventListener('input', () => {
+      windV.textContent = (+windEl.value).toFixed(2);
+      heightV.textContent = (+heightEl.value).toFixed(2);
+      lightV.textContent = (+lightEl.value).toFixed(2);
+    });
+  });
+
+  resetBtn.addEventListener('click', () => setVals(defaults.wind, defaults.height, defaults.light));
+  calmBtn.addEventListener('click', () => setVals(0.65, 0.28, 0.55));
+
+  /** WebGL */
+  const gl = canvas.getContext('webgl', { antialias: true, alpha: false, depth: false, stencil: false, preserveDrawingBuffer: false })
+          || canvas.getContext('experimental-webgl');
+
+  if (!gl) {
+    warn.style.display = 'block';
+    return;
+  }
+
+  const vert = `
+    attribute vec2 aPos;
+    varying vec2 vUv;
+    void main(){
+      vUv = aPos*0.5 + 0.5;
+      gl_Position = vec4(aPos, 0.0, 1.0);
+    }
+  `;
+
+  // Ocean shader inspired by classic "Seascape" style (procedural waves + lighting).
+  const frag = `
+    precision highp float;
+    varying vec2 vUv;
+
+    uniform vec2  uRes;
+    uniform float uTime;
+    uniform float uWind;
+    uniform float uHeight;
+    uniform float uLight;
+
+    // --- Tunables for calm realism ---
+    const int   ITER_GEOM = 4;
+    const int   ITER_NORM = 5;
+    const float SEA_BASE  = -0.2;
+    const float SEA_CHOP  = 3.6;
+    const float SEA_SPEED = 0.85;
+    const float SEA_FREQ  = 0.22;
+    const vec3  SEA_WATER = vec3(0.02, 0.12, 0.16);
+    const vec3  SEA_DEEP  = vec3(0.01, 0.05, 0.08);
+    const vec3  SKY_TOP   = vec3(0.08, 0.20, 0.32);
+    const vec3  SKY_HOR   = vec3(0.40, 0.62, 0.76);
+
+    float hash(vec2 p){
+      p = fract(p*vec2(123.34, 345.45));
+      p += dot(p, p+34.345);
+      return fract(p.x*p.y);
+    }
+
+    mat2 rot(float a){
+      float s = sin(a), c = cos(a);
+      return mat2(c,-s,s,c);
+    }
+
+    // Smoothed noise
+    float noise(vec2 p){
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      vec2 u = f*f*(3.0-2.0*f);
+      float a = hash(i + vec2(0.0,0.0));
+      float b = hash(i + vec2(1.0,0.0));
+      float c = hash(i + vec2(0.0,1.0));
+      float d = hash(i + vec2(1.0,1.0));
+      return mix(mix(a,b,u.x), mix(c,d,u.x), u.y);
+    }
+
+    // Sea octave
+    float seaOctave(vec2 uv, float choppy){
+      uv += noise(uv);
+      vec2 wv = 1.0 - abs(sin(uv));
+      vec2 swv = abs(cos(uv));
+      wv = mix(wv, swv, wv);
+      return pow(1.0 - pow(wv.x * wv.y, 0.65), choppy);
+    }
+
+    float mapSea(vec3 p, out float foam){
+      float freq = SEA_FREQ * mix(0.65, 1.35, clamp(uWind, 0.1, 2.5));
+      float amp  = 0.5  * (0.35 + 0.95*clamp(uHeight, 0.05, 1.25));
+      float choppy = SEA_CHOP * mix(0.55, 1.25, clamp(uWind, 0.1, 2.5));
+
+      vec2 uv = p.xz;
+      uv.x *= 0.82;
+      uv = rot(0.22) * uv;
+
+      float d = 0.0;
+      float h = SEA_BASE;
+
+      float t = uTime * SEA_SPEED * mix(0.55, 1.8, clamp(uWind, 0.1, 2.5));
+
+      vec2 dir1 = normalize(vec2(1.0, 0.55));
+      vec2 dir2 = normalize(vec2(-0.72, 1.0));
+
+      foam = 0.0;
+
+      for (int i=0; i<ITER_GEOM; i++){
+        float fi = float(i);
+        vec2 uvi = uv * freq + dir1 * t * (0.75 + 0.25*fi);
+        vec2 uvj = uv * freq * 1.18 + dir2 * t * (0.55 + 0.35*fi);
+
+        float w1 = seaOctave(uvi, choppy);
+        float w2 = seaOctave(uvj, choppy*0.9);
+
+        float wave = (w1 + 0.75*w2);
+        d += wave * amp;
+
+        // Foam proxy: stronger at peaks + with wind
+        foam += smoothstep(1.15, 1.85, wave) * amp;
+
+        uv = rot(0.48 + 0.11*fi) * uv;
+        freq *= 1.78;
+        amp *= 0.46;
+        choppy = mix(choppy, 1.0, 0.22);
+      }
+
+      h += d;
+      foam = clamp(foam * mix(0.5, 1.35, uWind) * 0.85, 0.0, 1.0);
+      return p.y - h;
+    }
+
+    vec3 getNormal(vec3 p, float eps){
+      float f0, f1;
+      float foam;
+      vec2 e = vec2(eps, 0.0);
+      float m = mapSea(p, foam);
+      vec3 n;
+      n.x = mapSea(p + vec3(e.x, 0.0, 0.0), foam) - m;
+      n.z = mapSea(p + vec3(0.0, 0.0, e.x), foam) - m;
+      n.y = eps;
+      return normalize(n);
+    }
+
+    vec3 skyColor(vec3 rd, vec3 sunDir){
+      float h = clamp(rd.y*0.5+0.5, 0.0, 1.0);
+      vec3 col = mix(SKY_HOR, SKY_TOP, pow(h, 1.2));
+
+      float sun = max(dot(rd, sunDir), 0.0);
+      col += vec3(1.0, 0.9, 0.75) * pow(sun, 64.0) * (0.35 + 0.95*uLight);
+      col += vec3(1.0, 0.95, 0.85) * pow(sun, 512.0) * (0.18 + 0.8*uLight);
+
+      // Slight atmospheric vignette
+      col *= (0.92 + 0.08*h);
+      return col;
+    }
+
+    vec3 shadeSea(vec3 p, vec3 n, vec3 rd, vec3 sunDir, float foam){
+      float fresnel = pow(1.0 - max(dot(n, -rd), 0.0), 5.0);
+      fresnel = mix(0.02, 1.0, fresnel);
+
+      // Sun specular
+      float spec = pow(max(dot(reflect(rd, n), sunDir), 0.0), mix(70.0, 170.0, uLight));
+      vec3 specCol = vec3(1.0, 0.96, 0.88) * spec * (0.6 + 1.4*uLight);
+
+      // Water color with depth (fake)
+      float depth = clamp((p.y - SEA_BASE + 0.6) * 1.2, 0.0, 1.0);
+      vec3 waterCol = mix(SEA_DEEP, SEA_WATER, depth);
+
+      // Subsurface-ish: brighter when facing sun
+      float subs = clamp(dot(n, sunDir)*0.5+0.5, 0.0, 1.0);
+      waterCol += vec3(0.02,0.08,0.10) * subs * (0.4 + 0.6*uLight);
+
+      // Foam whitening at crests
+      vec3 foamCol = mix(vec3(0.85,0.92,0.98), vec3(1.0), uLight);
+      vec3 baseCol = mix(waterCol, foamCol, smoothstep(0.15, 0.75, foam));
+
+      // Reflection
+      vec3 refl = skyColor(reflect(rd, n), sunDir);
+      vec3 col = mix(baseCol, refl + specCol, fresnel);
+
+      // Horizon mist
+      float fog = exp(-max(p.y - SEA_BASE, 0.0) * 0.25) * (1.0 - clamp(rd.y*2.0+0.2, 0.0, 1.0));
+      col = mix(col, vec3(0.55,0.70,0.78), fog*0.22);
+
+      return col;
+    }
+
+    // Raymarch to sea surface
+    float traceSea(vec3 ro, vec3 rd, out vec3 pos, out float foam){
+      float t = 0.0;
+      float tMax = 220.0;
+      foam = 0.0;
+
+      float prevH = 1e6;
+      for (int i=0; i<110; i++){
+        pos = ro + rd * t;
+        float f;
+        float h = mapSea(pos, f);
+        foam = f;
+        if (h < 0.001 || t > tMax) break;
+        // Adaptive step
+        float stepSize = max(0.10, h * 0.75);
+        // Prevent skipping at shallow angles
+        if (abs(h - prevH) < 0.02) stepSize *= 0.55;
+        prevH = h;
+        t += stepSize;
+      }
+      return t;
+    }
+
+    void main(){
+      vec2 uv = (gl_FragCoord.xy / uRes.xy) * 2.0 - 1.0;
+      uv.x *= uRes.x / uRes.y;
+
+      // Camera: gentle floating
+      float t = uTime;
+      float sway = 0.02 * sin(t*0.35) + 0.01 * sin(t*0.83);
+      float pitch = -0.10 + 0.015*sin(t*0.22);
+
+      vec3 ro = vec3(0.0, 2.2, -6.8);
+      ro.x += 0.25 * sin(t*0.10);
+      ro.y += 0.08 * sin(t*0.18);
+
+      vec3 ta = vec3(0.0, 0.6, 12.0);
+      ta.x += 0.15 * sin(t*0.07);
+      ta.y += 0.05 * sin(t*0.12);
+
+      // Build camera basis
+      vec3 ww = normalize(ta - ro);
+      vec3 uu = normalize(cross(vec3(0.0,1.0,0.0), ww));
+      vec3 vv = normalize(cross(ww, uu));
+      // Apply gentle roll/pitch
+      uu.xz = rot(sway) * uu.xz;
+      ww.yz = rot(pitch) * ww.yz;
+
+      vec3 rd = normalize(uv.x*uu + uv.y*vv + 1.85*ww);
+
+      // Sun direction controlled by uLight (0..1) => lower to higher
+      float sunElev = mix(0.10, 0.55, uLight);
+      float sunAz   = mix(1.15, 0.55, uLight);
+      vec3 sunDir = normalize(vec3(cos(sunAz)*cos(sunElev), sin(sunElev), sin(sunAz)*cos(sunElev)));
+
+      vec3 col;
+      // Intersect sea plane-ish: if looking up, just sky
+      if (rd.y > 0.12){
+        col = skyColor(rd, sunDir);
+      } else {
+        vec3 p;
+        float foam;
+        traceSea(ro, rd, p, foam);
+
+        // Normal with eps based on distance
+        float dist = length(p - ro);
+        float eps = mix(0.02, 0.10, clamp(dist/140.0, 0.0, 1.0));
+        vec3 n = getNormal(p, eps);
+
+        // Lighting
+        col = shadeSea(p, n, rd, sunDir, foam);
+
+        // Additional gentle bloom-ish around sun reflection
+        float glint = pow(max(dot(reflect(rd, n), sunDir), 0.0), 20.0) * (0.08 + 0.22*uLight);
+        col += vec3(1.0,0.98,0.92) * glint;
+
+        // Sky blend near horizon for calm vibe
+        vec3 sk = skyColor(rd, sunDir);
+        float hMix = smoothstep(-0.18, 0.05, rd.y);
+        col = mix(col, sk, hMix*0.55);
+      }
+
+      // Cinematic tone
+      col = col / (col + vec3(1.0));
+      col = pow(col, vec3(1.0/1.12));
+
+      // Soft vignette
+      vec2 q = gl_FragCoord.xy / uRes.xy;
+      float vig = q.x*q.y*(1.0-q.x)*(1.0-q.y);
+      vig = pow(16.0*vig, 0.18);
+      col *= mix(0.92, 1.0, vig);
+
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `;
+
+  function compile(type, src){
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)){
+      const log = gl.getShaderInfoLog(s) || '';
+      console.error(log);
+      throw new Error(log);
+    }
+    return s;
+  }
+
+  function link(vs, fs){
+    const p = gl.createProgram();
+    gl.attachShader(p, vs);
+    gl.attachShader(p, fs);
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)){
+      const log = gl.getProgramInfoLog(p) || '';
+      console.error(log);
+      throw new Error(log);
+    }
+    return p;
+  }
+
+  let program;
+  try{
+    program = link(compile(gl.VERTEX_SHADER, vert), compile(gl.FRAGMENT_SHADER, frag));
+  } catch (e){
+    warn.style.display = 'block';
+    warn.querySelector('span').textContent = '著色器編譯失敗：' + (e && e.message ? e.message : '未知錯誤');
+    return;
+  }
+
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+    -1,-1,  1,-1, -1, 1,
+    -1, 1,  1,-1,  1, 1
+  ]), gl.STATIC_DRAW);
+
+  gl.useProgram(program);
+  const aPos = gl.getAttribLocation(program, 'aPos');
+  gl.enableVertexAttribArray(aPos);
+  gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+  const uRes   = gl.getUniformLocation(program, 'uRes');
+  const uTime  = gl.getUniformLocation(program, 'uTime');
+  const uWind  = gl.getUniformLocation(program, 'uWind');
+  const uHeight= gl.getUniformLocation(program, 'uHeight');
+  const uLight = gl.getUniformLocation(program, 'uLight');
+
+  function resize(){
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.floor(innerWidth * dpr);
+    const h = Math.floor(innerHeight * dpr);
+    if (canvas.width !== w || canvas.height !== h){
+      canvas.width = w; canvas.height = h;
+      canvas.style.width = innerWidth + 'px';
+      canvas.style.height = innerHeight + 'px';
+      gl.viewport(0,0,w,h);
+    }
+  }
+  window.addEventListener('resize', resize, { passive:true });
+  resize();
+
+  const start = performance.now();
+  function frame(now){
+    resize();
+    const time = (now - start) * 0.001;
+
+    gl.useProgram(program);
+    gl.uniform2f(uRes, canvas.width, canvas.height);
+    gl.uniform1f(uTime, time);
+    gl.uniform1f(uWind, +windEl.value);
+    gl.uniform1f(uHeight, +heightEl.value);
+    gl.uniform1f(uLight, +lightEl.value);
+
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
